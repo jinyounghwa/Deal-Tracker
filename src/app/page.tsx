@@ -2,20 +2,33 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DealCard from "@/components/DealCard";
-import { RefreshCw, Search, Filter } from "lucide-react";
-import { useState } from "react";
+import { RefreshCw, Search, Filter, X } from "lucide-react";
+import { useState, useEffect } from "react";
 
 export default function Home() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("All");
 
+  // Debounce search input (500ms delay for better UX)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const { data: deals, isLoading, error } = useQuery({
-    queryKey: ["deals", sourceFilter],
+    queryKey: ["deals", sourceFilter, debouncedSearch],
     queryFn: async () => {
       const url = new URL("/api/deals", window.location.origin);
       if (sourceFilter !== "All") {
         url.searchParams.append("source", sourceFilter);
+      }
+      if (debouncedSearch.trim()) {
+        url.searchParams.append("search", debouncedSearch);
       }
       const res = await fetch(url.toString());
       if (!res.ok) throw new Error("Failed to fetch deals");
@@ -33,10 +46,6 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: ["deals"] });
     },
   });
-
-  const filteredDeals = deals?.filter((deal: any) => 
-    deal.title.toLowerCase().includes(search.toLowerCase())
-  );
 
   return (
     <main className="min-h-screen pb-20">
@@ -64,18 +73,27 @@ export default function Home() {
         <div className="filter-bar">
           <div className="search-wrapper">
             <Search size={20} className="search-icon" />
-            <input 
-              type="text" 
-              placeholder="Search deals..." 
+            <input
+              type="text"
+              placeholder="Search by keyword (e.g., 'ai', 'discount', 'price')..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="search-input"
             />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="clear-button"
+                title="Clear search"
+              >
+                <X size={18} />
+              </button>
+            )}
           </div>
-          
+
           <div className="filter-wrapper">
             <Filter size={20} className="filter-icon" />
-            <select 
+            <select
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
               className="filter-select"
@@ -99,13 +117,13 @@ export default function Home() {
           <div className="error-state">
             <p>Error: {(error as Error).message}</p>
           </div>
-        ) : filteredDeals?.length === 0 ? (
+        ) : deals?.length === 0 ? (
           <div className="empty-state">
             <p>No deals found. Try syncing or changing filters.</p>
           </div>
         ) : (
           <div className="deal-grid">
-            {filteredDeals?.map((deal: any) => (
+            {deals?.map((deal: any) => (
               <DealCard key={deal.id} deal={deal} />
             ))}
           </div>
@@ -186,6 +204,7 @@ export default function Home() {
           top: 50%;
           transform: translateY(-50%);
           color: var(--text-secondary);
+          pointer-events: none;
         }
         .search-input, .filter-select {
           width: 100%;
@@ -198,6 +217,9 @@ export default function Home() {
           transition: all 0.2s;
           appearance: none;
         }
+        .search-input {
+          padding-right: 48px;
+        }
         .search-input:focus, .filter-select:focus {
           outline: none;
           background: rgba(255, 255, 255, 0.1);
@@ -206,6 +228,30 @@ export default function Home() {
         }
         .filter-select {
           cursor: pointer;
+        }
+        .clear-button {
+          position: absolute;
+          right: 12px;
+          top: 50%;
+          transform: translateY(-50%);
+          background: transparent;
+          border: none;
+          color: var(--text-secondary);
+          cursor: pointer;
+          padding: 8px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 8px;
+          transition: all 0.2s;
+          z-index: 10;
+        }
+        .clear-button:hover {
+          color: white;
+          background: rgba(255, 255, 255, 0.1);
+        }
+        .clear-button:active {
+          background: rgba(255, 255, 255, 0.15);
         }
 
         .deal-grid {

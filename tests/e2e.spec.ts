@@ -20,7 +20,7 @@ test.describe("Deal Tracker E2E Tests", () => {
   });
 
   test("should have search and filter inputs", async ({ page }) => {
-    const searchInput = page.locator("input[placeholder='Search deals...']");
+    const searchInput = page.locator("input[placeholder*='Search by keyword']");
     await expect(searchInput).toBeVisible();
 
     const filterSelect = page.locator("select");
@@ -66,29 +66,48 @@ test.describe("Deal Tracker E2E Tests", () => {
     }
   });
 
-  test("should search deals by title", async ({ page }) => {
+  test("should search deals by keyword (title, source, price)", async ({ page }) => {
     await page.waitForTimeout(2000);
 
     const initialCards = page.locator(".deal-card");
     const initialCount = await initialCards.count();
 
     if (initialCount > 0) {
-      const searchInput = page.locator("input[placeholder='Search deals...']");
+      const searchInput = page.locator("input[placeholder*='Search by keyword']");
 
-      // Get first deal title for search
-      const firstTitle = await page.locator(".title").first().textContent();
-      const searchTerm = firstTitle?.split(" ")[0] || "deal";
-
-      // Search
-      await searchInput.fill(searchTerm);
+      // Test 1: Search by source
+      await searchInput.fill("appsumo");
       await page.waitForTimeout(500);
 
-      // Results should be filtered
-      const filteredCards = page.locator(".deal-card");
-      const filteredCount = await filteredCards.count();
+      const sourceFilteredCards = page.locator(".deal-card");
+      const sourceFilteredCount = await sourceFilteredCards.count();
 
-      // Either same or less results
-      expect(filteredCount).toBeLessThanOrEqual(initialCount);
+      // Should find AppSumo deals or be empty
+      if (sourceFilteredCount > 0) {
+        const sourceTag = sourceFilteredCards.first().locator(".source-tag");
+        const sourceText = await sourceTag.textContent();
+        expect(sourceText).toContain("AppSumo");
+      }
+
+      // Test 2: Clear search and try new keyword
+      const clearButton = page.locator(".clear-button");
+      const clearVisible = await clearButton.isVisible().catch(() => false);
+      if (clearVisible) {
+        await clearButton.click();
+        await page.waitForTimeout(500);
+      } else {
+        await searchInput.clear();
+      }
+
+      // Test 3: Search by price
+      await searchInput.fill("89");
+      await page.waitForTimeout(500);
+
+      const priceFilteredCards = page.locator(".deal-card");
+      const priceFilteredCount = await priceFilteredCards.count();
+
+      // Should find deals with price 89 or be empty
+      expect(priceFilteredCount).toBeLessThanOrEqual(initialCount);
     }
   });
 
@@ -174,7 +193,7 @@ test.describe("Deal Tracker E2E Tests", () => {
   });
 
   test("should handle empty search results", async ({ page }) => {
-    const searchInput = page.locator("input[placeholder='Search deals...']");
+    const searchInput = page.locator("input[placeholder*='Search by keyword']");
     await searchInput.fill("xyznonexistentproduct123");
     await page.waitForTimeout(500);
 
