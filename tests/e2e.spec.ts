@@ -28,7 +28,13 @@ test.describe("Deal Tracker E2E Tests", () => {
 
     // Check filter options
     const options = filterSelect.locator("option");
-    await expect(options).toContainText(["All Sources", "AppSumo", "DealNews", "YesStyle"]);
+    const optionTexts = await options.allTextContents();
+    expect(optionTexts).toContain("All Sources");
+    expect(optionTexts).toContain("AppSumo");
+    expect(optionTexts).toContain("DealNews");
+    expect(optionTexts).toContain("YesStyle");
+    expect(optionTexts).toContain("Pitchground");
+    expect(optionTexts).toContain("StackSocial");
   });
 
   test("should load deals on page load", async ({ page }) => {

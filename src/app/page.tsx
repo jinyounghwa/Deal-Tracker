@@ -5,11 +5,30 @@ import DealCard from "@/components/DealCard";
 import { RefreshCw, Search, Filter, X } from "lucide-react";
 import { useState, useEffect } from "react";
 
+interface CrawlProgress {
+  status: "running" | "completed" | "failed";
+  currentCrawler?: string;
+  totalCrawlers: number;
+  completedCrawlers: number;
+  elapsedTime: number;
+  totalDealsAdded: number;
+  totalDealsUpdated: number;
+  crawlerResults?: Array<{
+    name: string;
+    status: "success" | "failed";
+    dealsFound: number;
+    added: number;
+    updated: number;
+    duration: number;
+  }>;
+}
+
 export default function Home() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("All");
+  const [crawlProgress, setCrawlProgress] = useState<CrawlProgress | null>(null);
 
   // Debounce search input (500ms delay for better UX)
   useEffect(() => {
@@ -38,12 +57,41 @@ export default function Home() {
 
   const crawlMutation = useMutation({
     mutationFn: async () => {
+      setCrawlProgress({
+        status: "running",
+        totalCrawlers: 5,
+        completedCrawlers: 0,
+        elapsedTime: 0,
+        totalDealsAdded: 0,
+        totalDealsUpdated: 0,
+      });
+
       const res = await fetch("/api/crawl", { method: "POST" });
       if (!res.ok) throw new Error("Crawl failed");
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setCrawlProgress({
+        status: "completed",
+        totalCrawlers: 5,
+        completedCrawlers: 5,
+        elapsedTime: data.duration,
+        totalDealsAdded: data.added,
+        totalDealsUpdated: data.updated,
+      });
       queryClient.invalidateQueries({ queryKey: ["deals"] });
+      setTimeout(() => setCrawlProgress(null), 3000);
+    },
+    onError: () => {
+      setCrawlProgress({
+        status: "failed",
+        totalCrawlers: 5,
+        completedCrawlers: 0,
+        elapsedTime: 0,
+        totalDealsAdded: 0,
+        totalDealsUpdated: 0,
+      });
+      setTimeout(() => setCrawlProgress(null), 3000);
     },
   });
 
@@ -68,6 +116,46 @@ export default function Home() {
           </div>
         </div>
       </header>
+
+      {crawlProgress && (
+        <section className="crawl-progress-banner">
+          {crawlProgress.status === "running" && (
+            <div className="progress-container">
+              <div className="spinner"></div>
+              <div className="progress-info">
+                <p className="progress-title">Crawling deals...</p>
+                <p className="progress-details">
+                  {Math.round(crawlProgress.elapsedTime / 1000)}s elapsed •
+                  Found: {crawlProgress.totalDealsAdded} new •
+                  Updated: {crawlProgress.totalDealsUpdated}
+                </p>
+              </div>
+            </div>
+          )}
+          {crawlProgress.status === "completed" && (
+            <div className="progress-container success">
+              <div className="checkmark">✓</div>
+              <div className="progress-info">
+                <p className="progress-title">Crawling completed!</p>
+                <p className="progress-details">
+                  Total time: {Math.round(crawlProgress.elapsedTime / 1000)}s •
+                  {crawlProgress.totalDealsAdded} new deals •
+                  {crawlProgress.totalDealsUpdated} updated
+                </p>
+              </div>
+            </div>
+          )}
+          {crawlProgress.status === "failed" && (
+            <div className="progress-container error">
+              <div className="error-icon">⚠</div>
+              <div className="progress-info">
+                <p className="progress-title">Crawling failed</p>
+                <p className="progress-details">Please try again later</p>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="container mt-12 mb-8">
         <div className="filter-bar">
@@ -102,6 +190,8 @@ export default function Home() {
               <option value="AppSumo">AppSumo</option>
               <option value="DealNews">DealNews</option>
               <option value="YesStyle">YesStyle</option>
+              <option value="Pitchground">Pitchground</option>
+              <option value="StackSocial">StackSocial</option>
             </select>
           </div>
         </div>
@@ -139,6 +229,82 @@ export default function Home() {
           position: sticky;
           top: 0;
           z-index: 100;
+        }
+
+        .crawl-progress-banner {
+          background: rgba(0, 0, 0, 0.8);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+          padding: 16px 0;
+          position: sticky;
+          top: 80px;
+          z-index: 99;
+        }
+
+        .progress-container {
+          display: flex;
+          align-items: center;
+          gap: 16px;
+          padding: 0 24px;
+        }
+
+        .progress-container.success {
+          background: rgba(34, 197, 94, 0.1);
+          border-bottom: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .progress-container.error {
+          background: rgba(239, 68, 68, 0.1);
+          border-bottom: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .spinner {
+          width: 24px;
+          height: 24px;
+          border: 3px solid rgba(255, 255, 255, 0.2);
+          border-top-color: var(--accent);
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+        }
+
+        .checkmark {
+          width: 24px;
+          height: 24px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #22c55e;
+          font-size: 18px;
+          font-weight: bold;
+        }
+
+        .error-icon {
+          width: 24px;
+          height: 24px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #ef4444;
+          font-size: 18px;
+          font-weight: bold;
+        }
+
+        .progress-info {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .progress-title {
+          font-size: 0.95rem;
+          font-weight: 600;
+          color: white;
+          margin: 0;
+        }
+
+        .progress-details {
+          font-size: 0.85rem;
+          color: var(--text-secondary);
+          margin: 0;
         }
         .header-content {
           display: flex;

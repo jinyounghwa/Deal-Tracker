@@ -2,6 +2,8 @@ import { getDealRepository } from "../db";
 import { AppSumoCrawlers } from "./appsumo";
 import { DealNewsCrawler } from "./dealnews";
 import { YesStyleCrawler } from "./yesstyle";
+import { PitchgroundCrawler } from "./pitchground";
+import { StacksocialCrawler } from "./stacksocial";
 import { Crawler } from "./types";
 
 // Retry configuration
@@ -36,18 +38,54 @@ async function withRetry<T>(
   return null;
 }
 
-export const runCrawlers = async () => {
+export interface CrawlProgress {
+  status: "running" | "completed" | "failed";
+  currentCrawler?: string;
+  totalCrawlers: number;
+  completedCrawlers: number;
+  elapsedTime: number; // in milliseconds
+  totalDealsAdded: number;
+  totalDealsUpdated: number;
+  crawlerResults?: Array<{
+    name: string;
+    status: "success" | "failed";
+    dealsFound: number;
+    added: number;
+    updated: number;
+    duration: number;
+  }>;
+}
+
+export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) => void) => {
   const crawlers: Crawler[] = [
     new AppSumoCrawlers(),
     new DealNewsCrawler(),
     new YesStyleCrawler(),
+    new PitchgroundCrawler(),
+    new StacksocialCrawler(),
   ];
 
   const dealRepo = await getDealRepository();
+  const startTime = Date.now();
   let totalDealsAdded = 0;
   let totalDealsUpdated = 0;
+  const crawlerResults: CrawlProgress["crawlerResults"] = [];
 
-  for (const crawler of crawlers) {
+  // Notify start
+  if (progressCallback) {
+    progressCallback({
+      status: "running",
+      totalCrawlers: crawlers.length,
+      completedCrawlers: 0,
+      elapsedTime: 0,
+      totalDealsAdded: 0,
+      totalDealsUpdated: 0,
+    });
+  }
+
+  for (let i = 0; i < crawlers.length; i++) {
+    const crawler = crawlers[i];
+    const crawlerStartTime = Date.now();
     console.log(`\n[${crawler.name}] Starting crawl...`);
 
     const rawDeals = await withRetry(
@@ -56,8 +94,32 @@ export const runCrawlers = async () => {
       RETRY_CONFIG.maxRetries
     );
 
+    const crawlerDuration = Date.now() - crawlerStartTime;
+
     if (!rawDeals || rawDeals.length === 0) {
       console.warn(`[${crawler.name}] No deals found or crawl failed`);
+      crawlerResults.push({
+        name: crawler.name,
+        status: "failed",
+        dealsFound: 0,
+        added: 0,
+        updated: 0,
+        duration: crawlerDuration,
+      });
+
+      // Update progress
+      if (progressCallback) {
+        progressCallback({
+          status: "running",
+          currentCrawler: crawler.name,
+          totalCrawlers: crawlers.length,
+          completedCrawlers: i + 1,
+          elapsedTime: Date.now() - startTime,
+          totalDealsAdded,
+          totalDealsUpdated,
+          crawlerResults,
+        });
+      }
       continue;
     }
 
@@ -103,14 +165,52 @@ export const runCrawlers = async () => {
     }
 
     console.log(
-      `[${crawler.name}] Completed: +${addedCount} new, ~${updatedCount} updated`
+      `[${crawler.name}] Completed: +${addedCount} new, ~${updatedCount} updated (${crawlerDuration}ms)`
     );
     totalDealsAdded += addedCount;
     totalDealsUpdated += updatedCount;
+
+    crawlerResults.push({
+      name: crawler.name,
+      status: "success",
+      dealsFound: rawDeals.length,
+      added: addedCount,
+      updated: updatedCount,
+      duration: crawlerDuration,
+    });
+
+    // Update progress
+    if (progressCallback) {
+      progressCallback({
+        status: "running",
+        currentCrawler: crawler.name,
+        totalCrawlers: crawlers.length,
+        completedCrawlers: i + 1,
+        elapsedTime: Date.now() - startTime,
+        totalDealsAdded,
+        totalDealsUpdated,
+        crawlerResults,
+      });
+    }
   }
 
+  const totalTime = Date.now() - startTime;
   console.log(
-    `\n[Summary] Total: +${totalDealsAdded} new deals, ~${totalDealsUpdated} updated`
+    `\n[Summary] Total: +${totalDealsAdded} new deals, ~${totalDealsUpdated} updated (${totalTime}ms)`
   );
-  return { added: totalDealsAdded, updated: totalDealsUpdated };
+
+  // Notify completion
+  if (progressCallback) {
+    progressCallback({
+      status: "completed",
+      totalCrawlers: crawlers.length,
+      completedCrawlers: crawlers.length,
+      elapsedTime: totalTime,
+      totalDealsAdded,
+      totalDealsUpdated,
+      crawlerResults,
+    });
+  }
+
+  return { added: totalDealsAdded, updated: totalDealsUpdated, duration: totalTime };
 };
