@@ -1,0 +1,243 @@
+"use client";
+
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import DealCard from "@/components/DealCard";
+import { RefreshCw, Search, Filter } from "lucide-react";
+import { useState } from "react";
+
+export default function Home() {
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("All");
+
+  const { data: deals, isLoading, error } = useQuery({
+    queryKey: ["deals", sourceFilter],
+    queryFn: async () => {
+      const url = new URL("/api/deals", window.location.origin);
+      if (sourceFilter !== "All") {
+        url.searchParams.append("source", sourceFilter);
+      }
+      const res = await fetch(url.toString());
+      if (!res.ok) throw new Error("Failed to fetch deals");
+      return res.json();
+    },
+  });
+
+  const crawlMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/crawl", { method: "POST" });
+      if (!res.ok) throw new Error("Crawl failed");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["deals"] });
+    },
+  });
+
+  const filteredDeals = deals?.filter((deal: any) => 
+    deal.title.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <main className="min-h-screen pb-20">
+      <header className="header">
+        <div className="container header-content">
+          <div className="logo-section">
+            <h1 className="logo-text">Deal<span>Tracker</span></h1>
+            <p className="logo-sub">Global Discount monitor</p>
+          </div>
+          
+          <div className="controls">
+            <button 
+              className={`sync-button ${crawlMutation.isPending ? 'loading' : ''}`}
+              onClick={() => crawlMutation.mutate()}
+              disabled={crawlMutation.isPending}
+            >
+              <RefreshCw size={18} />
+              {crawlMutation.isPending ? "Syncing..." : "Sync Deals"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section className="container mt-12 mb-8">
+        <div className="filter-bar">
+          <div className="search-wrapper">
+            <Search size={20} className="search-icon" />
+            <input 
+              type="text" 
+              placeholder="Search deals..." 
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="search-input"
+            />
+          </div>
+          
+          <div className="filter-wrapper">
+            <Filter size={20} className="filter-icon" />
+            <select 
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="filter-select"
+            >
+              <option value="All">All Sources</option>
+              <option value="AppSumo">AppSumo</option>
+              <option value="DealNews">DealNews</option>
+              <option value="YesStyle">YesStyle</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section className="container">
+        {isLoading ? (
+          <div className="loading-state">
+            <div className="spinner"></div>
+            <p>Loading deals...</p>
+          </div>
+        ) : error ? (
+          <div className="error-state">
+            <p>Error: {(error as Error).message}</p>
+          </div>
+        ) : filteredDeals?.length === 0 ? (
+          <div className="empty-state">
+            <p>No deals found. Try syncing or changing filters.</p>
+          </div>
+        ) : (
+          <div className="deal-grid">
+            {filteredDeals?.map((deal: any) => (
+              <DealCard key={deal.id} deal={deal} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <style jsx>{`
+        .header {
+          padding: 32px 0;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(0, 0, 0, 0.5);
+          backdrop-filter: blur(20px);
+          position: sticky;
+          top: 0;
+          z-index: 100;
+        }
+        .header-content {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+        .logo-text {
+          font-size: 1.5rem;
+          letter-spacing: -0.02em;
+        }
+        .logo-text span {
+          color: var(--accent);
+        }
+        .logo-sub {
+          font-size: 0.75rem;
+          color: var(--text-secondary);
+          text-transform: uppercase;
+          letter-spacing: 0.1em;
+          margin-top: 2px;
+        }
+        .sync-button {
+          background: rgba(255, 255, 255, 0.1);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: white;
+          padding: 10px 20px;
+          border-radius: 12px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+        .sync-button:hover:not(:disabled) {
+          background: rgba(255, 255, 255, 0.2);
+          border-color: rgba(255, 255, 255, 0.3);
+        }
+        .sync-button:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        .sync-button.loading svg {
+          animation: spin 2s linear infinite;
+        }
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+
+        .filter-bar {
+          display: flex;
+          gap: 16px;
+          flex-wrap: wrap;
+        }
+        .search-wrapper, .filter-wrapper {
+          position: relative;
+          flex: 1;
+          min-width: 250px;
+        }
+        .search-icon, .filter-icon {
+          position: absolute;
+          left: 16px;
+          top: 50%;
+          transform: translateY(-50%);
+          color: var(--text-secondary);
+        }
+        .search-input, .filter-select {
+          width: 100%;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: white;
+          padding: 14px 14px 14px 48px;
+          border-radius: 16px;
+          font-size: 1rem;
+          transition: all 0.2s;
+          appearance: none;
+        }
+        .search-input:focus, .filter-select:focus {
+          outline: none;
+          background: rgba(255, 255, 255, 0.1);
+          border-color: var(--accent);
+          box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.1);
+        }
+        .filter-select {
+          cursor: pointer;
+        }
+
+        .deal-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+          gap: 24px;
+        }
+
+        .loading-state, .empty-state, .error-state {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding: 100px 0;
+          color: var(--text-secondary);
+        }
+        .spinner {
+          width: 40px;
+          height: 40px;
+          border: 4px solid rgba(255, 255, 255, 0.1);
+          border-top-color: var(--accent);
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+          margin-bottom: 16px;
+        }
+        .error-state {
+          color: var(--danger);
+        }
+
+        .mt-12 { margin-top: 48px; }
+        .mb-8 { margin-bottom: 32px; }
+      `}</style>
+    </main>
+  );
+}
