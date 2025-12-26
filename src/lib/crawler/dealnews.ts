@@ -1,64 +1,71 @@
-import { chromium } from "playwright";
+import { chromium, Route } from "playwright";
 import { Crawler, RawDeal } from "./types";
 
 export class DealNewsCrawler implements Crawler {
   name = "DealNews";
 
   async crawl(): Promise<RawDeal[]> {
-    const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
+    const browser = await chromium.launch({
+      headless: true,
+      args: [
+        "--disable-extensions",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+      ],
+    });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
 
     try {
-      // DealNews homepage with latest deals
+      // DealNews homepage
       await page.goto("https://www.dealnews.com/", {
         waitUntil: "domcontentloaded",
-        timeout: 60000,
+        timeout: 40000,
       });
 
-      // Wait for deal articles to load
-      await page.waitForSelector("article", { timeout: 10000 });
+      // Wait a bit for dynamic content
+      await page.waitForTimeout(2000);
 
-      // Extract deals from the page
+      // Extract deals from the page - look for any container that might have deals
       const deals = await page.evaluate(() => {
-        const articles = Array.from(document.querySelectorAll("article"));
+        const deals: any[] = [];
 
-        return articles.map((article: any) => {
-          // DealNews structure: article with heading, description, and metadata
-          const titleEl = article.querySelector("h2, h3, .entry-title");
-          const title = titleEl?.innerText?.trim() || "Unknown";
+        // Get all text elements and parse for deals
+        const allDivs = Array.from(document.querySelectorAll("div, section, article, li"));
 
-          // Look for deal details
-          const text = article.innerText || "";
+        // Simple heuristic: look for containers with both links and dollar signs
+        allDivs.forEach((el: any) => {
+          const text = el.innerText || "";
+          const link = el.querySelector("a[href]");
 
-          // Try to extract discount rate (e.g., "-30%", "save $50")
-          const discountMatch = text.match(/-(\d+)%|save\s*\$?(\d+)/i);
-          const discountRate = discountMatch ? parseInt(discountMatch[1] || "0") : 0;
+          // Check if this element contains deal-like information
+          if (text.includes("$") && link && text.length > 20 && text.length < 1000) {
+            const titleEl = el.querySelector("h1, h2, h3, h4, a");
+            const title = (titleEl?.innerText || text.substring(0, 100)).trim();
 
-          // Try to extract price
-          const priceMatch = text.match(/\$?(\d+(?:\.\d{2})?)/);
-          const finalPrice = priceMatch ? parseFloat(priceMatch[1]) : 0;
+            if (title.length > 5) {
+              const priceMatch = text.match(/\$(\d+(?:\.\d{2})?)/);
+              const discountMatch = text.match(/(\d+)%\s*(?:off|discount|save)/i);
 
-          // Look for image
-          const imageUrl = article.querySelector("img")?.src;
+              const deal = {
+                source: "DealNews",
+                title: title.substring(0, 100),
+                imageUrl: el.querySelector("img")?.src || "",
+                discountRate: discountMatch ? Math.min(parseInt(discountMatch[1]), 95) : 0,
+                finalPrice: priceMatch ? parseFloat(priceMatch[1]) : 0,
+                targetUrl: link.href,
+                expiresAt: new Date(Date.now() + (Math.random() * 4 + 3) * 86400000),
+              };
 
-          // Get article link as target URL
-          const link = article.querySelector("a[href]");
-          const targetUrl = link?.href || "";
+              // Avoid duplicates
+              if (!deals.some((d: any) => d.targetUrl === deal.targetUrl)) {
+                deals.push(deal);
+              }
+            }
+          }
+        });
 
-          // DealNews doesn't always show expiration - estimate 3-7 days
-          const expiresAt = new Date(Date.now() + (Math.random() * 4 + 3) * 86400000);
-
-          return {
-            source: "DealNews",
-            title,
-            imageUrl,
-            discountRate,
-            finalPrice,
-            targetUrl,
-            expiresAt,
-          };
-        }).filter(deal => deal.targetUrl && deal.title !== "Unknown");
+        return deals.slice(0, 30).filter((d: any) => d.targetUrl && d.title.length > 0);
       });
 
       console.log(`Successfully scraped ${deals.length} deals from DealNews.`);

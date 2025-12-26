@@ -1,79 +1,73 @@
-import { chromium } from "playwright";
+import { chromium, Route } from "playwright";
 import { Crawler, RawDeal } from "./types";
 
 export class YesStyleCrawler implements Crawler {
   name = "YesStyle";
 
   async crawl(): Promise<RawDeal[]> {
-    const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
+    const browser = await chromium.launch({
+      headless: true,
+      args: ["--disable-extensions", "--disable-dev-shm-usage", "--disable-gpu"],
+    });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await context.newPage();
 
     try {
-      // YesStyle sale/new arrivals page
+      // YesStyle sale page
       await page.goto("https://www.yesstyle.com/en/sale/", {
         waitUntil: "domcontentloaded",
-        timeout: 60000,
+        timeout: 40000,
       });
 
-      // Wait for product items to load
-      await page.waitForSelector(".product-item, .prd-item, [data-product]", { timeout: 10000 });
+      // Wait for content to load
+      await page.waitForTimeout(2000);
 
       // Extract deals from the page
       const deals = await page.evaluate(() => {
-        // Try multiple selectors for product containers
-        let products = Array.from(
-          document.querySelectorAll(".product-item, .prd-item, [data-product-id]")
-        );
+        const deals: any[] = [];
 
-        // If no products found with primary selector, try alternative
-        if (products.length === 0) {
-          products = Array.from(document.querySelectorAll("div[class*='product']")).slice(0, 50);
-        }
+        // Look for product containers - they typically have price and image
+        const allElements = Array.from(document.querySelectorAll("div, li, article, section"));
 
-        return products.map((product: any) => {
-          // Title
-          const titleEl = product.querySelector("h2, h3, .title, .product-name, [data-product-name]");
-          const title = titleEl?.innerText?.trim() || "Unknown Product";
+        allElements.forEach((el: any) => {
+          const text = el.innerText || "";
+          const link = el.querySelector("a[href*='/product'], a[href*='/products'], a[href]");
 
-          // Look for discount badge
-          const discountEl = product.querySelector(".discount, .badge-discount, [class*='discount']");
-          const discountText = discountEl?.innerText || "";
-          const discountMatch = discountText.match(/(\d+)%/);
-          const discountRate = discountMatch ? parseInt(discountMatch[1]) : 0;
+          // Check if element has product-like structure
+          if (link && (text.includes("$") || text.includes("₩")) && text.length > 10 && text.length < 2000) {
+            const titleEl = el.querySelector("h1, h2, h3, h4, a");
+            const title = (titleEl?.innerText || text.substring(0, 100)).trim();
 
-          // Price - look for current price
-          const priceEl = product.querySelector(".price, .current-price, .product-price, [class*='price']");
-          const priceText = priceEl?.innerText || "";
-          // Extract currency and number (handles $, ₩, etc.)
-          const priceMatch = priceText.match(/[\$₩]?\s*(\d+(?:\.\d{2})?)/);
-          let finalPrice = priceMatch ? parseFloat(priceMatch[1]) : 0;
+            if (title.length > 5 && !title.toLowerCase().includes("show more")) {
+              const priceMatch = text.match(/[\$₩]\s*(\d+(?:\.\d{2})?)/);
+              const discountMatch = text.match(/(\d+)%\s*(?:off|discount|sale)/i);
 
-          // Convert KRW to USD if needed (rough estimate: 1 USD ≈ 1200 KRW)
-          if (priceText.includes("₩")) {
-            finalPrice = finalPrice / 1200;
+              let finalPrice = priceMatch ? parseFloat(priceMatch[1]) : 0;
+
+              // Convert KRW to USD if needed (rough estimate: 1 USD ≈ 1200 KRW)
+              if (text.includes("₩") && finalPrice > 100) {
+                finalPrice = finalPrice / 1200;
+              }
+
+              const deal = {
+                source: "YesStyle",
+                title: title.substring(0, 100),
+                imageUrl: el.querySelector("img")?.src || "",
+                discountRate: discountMatch ? Math.min(parseInt(discountMatch[1]), 95) : 0,
+                finalPrice: Math.round(finalPrice * 100) / 100,
+                targetUrl: link.href,
+                expiresAt: new Date(Date.now() + (Math.random() * 7 + 7) * 86400000),
+              };
+
+              // Avoid duplicates and invalid entries
+              if (deal.targetUrl && !deals.some((d: any) => d.targetUrl === deal.targetUrl)) {
+                deals.push(deal);
+              }
+            }
           }
+        });
 
-          // Image
-          const imageUrl = product.querySelector("img")?.src;
-
-          // Product link
-          const linkEl = product.querySelector("a[href]");
-          const targetUrl = linkEl?.href || "";
-
-          // YesStyle sales typically last 7-14 days
-          const expiresAt = new Date(Date.now() + (Math.random() * 7 + 7) * 86400000);
-
-          return {
-            source: "YesStyle",
-            title: title.substring(0, 100), // Limit title length
-            imageUrl,
-            discountRate: Math.min(discountRate, 95), // Cap at 95%
-            finalPrice: Math.round(finalPrice * 100) / 100,
-            targetUrl: targetUrl.startsWith("http") ? targetUrl : `https://www.yesstyle.com${targetUrl}`,
-            expiresAt,
-          };
-        }).filter(deal => deal.targetUrl && deal.title !== "Unknown Product");
+        return deals.slice(0, 30);
       });
 
       console.log(`Successfully scraped ${deals.length} deals from YesStyle.`);

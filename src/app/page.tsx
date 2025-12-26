@@ -23,12 +23,18 @@ interface CrawlProgress {
   }>;
 }
 
+const CRAWLER_OPTIONS = ["AppSumo", "DealNews", "YesStyle", "Pitchground", "StackSocial"];
+
 export default function Home() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("All");
   const [crawlProgress, setCrawlProgress] = useState<CrawlProgress | null>(null);
+  const [selectedCrawlers, setSelectedCrawlers] = useState<Set<string>>(
+    new Set(CRAWLER_OPTIONS)
+  );
+  const [showCrawlerSelector, setShowCrawlerSelector] = useState(false);
 
   // Debounce search input (500ms delay for better UX)
   useEffect(() => {
@@ -59,14 +65,20 @@ export default function Home() {
     mutationFn: async () => {
       setCrawlProgress({
         status: "running",
-        totalCrawlers: 5,
+        totalCrawlers: selectedCrawlers.size,
         completedCrawlers: 0,
         elapsedTime: 0,
         totalDealsAdded: 0,
         totalDealsUpdated: 0,
       });
 
-      const res = await fetch("/api/crawl", { method: "POST" });
+      const res = await fetch("/api/crawl", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          crawlers: Array.from(selectedCrawlers),
+        }),
+      });
       if (!res.ok) throw new Error("Crawl failed");
       return res.json();
     },
@@ -105,7 +117,14 @@ export default function Home() {
           </div>
           
           <div className="controls">
-            <button 
+            <button
+              className="crawler-selector-toggle"
+              onClick={() => setShowCrawlerSelector(!showCrawlerSelector)}
+              title="Select which crawlers to run"
+            >
+              <Filter size={18} />
+            </button>
+            <button
               className={`sync-button ${crawlMutation.isPending ? 'loading' : ''}`}
               onClick={() => crawlMutation.mutate()}
               disabled={crawlMutation.isPending}
@@ -116,6 +135,34 @@ export default function Home() {
           </div>
         </div>
       </header>
+
+      {showCrawlerSelector && (
+        <section className="crawler-selector-panel">
+          <div className="container">
+            <h3 className="crawler-selector-title">Select Crawlers</h3>
+            <div className="crawler-checkboxes">
+              {CRAWLER_OPTIONS.map((crawler) => (
+                <label key={crawler} className="crawler-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={selectedCrawlers.has(crawler)}
+                    onChange={(e) => {
+                      const newSelected = new Set(selectedCrawlers);
+                      if (e.target.checked) {
+                        newSelected.add(crawler);
+                      } else {
+                        newSelected.delete(crawler);
+                      }
+                      setSelectedCrawlers(newSelected);
+                    }}
+                  />
+                  <span>{crawler}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {crawlProgress && (
         <section className="crawl-progress-banner">
@@ -311,6 +358,13 @@ export default function Home() {
           justify-content: space-between;
           align-items: center;
         }
+
+        .controls {
+          display: flex;
+          gap: 12px;
+          align-items: center;
+        }
+
         .logo-text {
           font-size: 1.5rem;
           letter-spacing: -0.02em;
@@ -349,6 +403,75 @@ export default function Home() {
         .sync-button.loading svg {
           animation: spin 2s linear infinite;
         }
+
+        .crawler-selector-toggle {
+          background: rgba(255, 255, 255, 0.1);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: white;
+          padding: 10px 16px;
+          border-radius: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+
+        .crawler-selector-toggle:hover {
+          background: rgba(255, 255, 255, 0.2);
+          border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .crawler-selector-panel {
+          background: rgba(0, 0, 0, 0.6);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+          padding: 16px 0;
+          position: sticky;
+          top: 80px;
+          z-index: 98;
+        }
+
+        .crawler-selector-title {
+          font-size: 0.95rem;
+          font-weight: 600;
+          color: white;
+          margin: 0 0 12px 0;
+        }
+
+        .crawler-checkboxes {
+          display: flex;
+          gap: 16px;
+          flex-wrap: wrap;
+        }
+
+        .crawler-checkbox-label {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          color: white;
+          cursor: pointer;
+          user-select: none;
+          font-size: 0.95rem;
+          padding: 8px 12px;
+          border-radius: 8px;
+          transition: all 0.2s;
+        }
+
+        .crawler-checkbox-label:hover {
+          background: rgba(255, 255, 255, 0.05);
+        }
+
+        .crawler-checkbox-label input[type="checkbox"] {
+          width: 18px;
+          height: 18px;
+          cursor: pointer;
+          accent-color: var(--accent);
+        }
+
+        .crawler-checkbox-label span {
+          white-space: nowrap;
+        }
+
         @keyframes spin {
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }

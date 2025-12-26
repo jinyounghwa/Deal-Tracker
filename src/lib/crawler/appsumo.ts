@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { chromium, Route } from "playwright";
 import { Crawler, RawDeal } from "./types";
 
 export class AppSumoCrawlers implements Crawler {
@@ -6,19 +6,37 @@ export class AppSumoCrawlers implements Crawler {
   private browser: any = null;
 
   async crawl(): Promise<RawDeal[]> {
-    this.browser = await chromium.launch({ headless: true });
-    const context = await this.browser.newContext();
+    this.browser = await chromium.launch({
+      headless: true,
+      args: [
+        "--disable-extensions",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--single-process=false",
+        "--no-first-run",
+        "--no-default-browser-check",
+      ],
+    });
+    const context = await this.browser.newContext({
+      ignoreHTTPSErrors: true,
+    });
     const page = await context.newPage();
 
     try {
-      // Use domcontentloaded + timeout for faster and more reliable loading
+      // Disable unnecessary resources for faster loading
+      await page.route("**/*.{png,jpg,jpeg,gif,svg,webp,woff,woff2}", (route: Route) =>
+        route.abort()
+      );
+      await page.route("**/*.css", (route: Route) => route.abort());
+
+      // Use domcontentloaded for fastest loading
       await page.goto("https://appsumo.com/collections/ending-soon/", {
         waitUntil: "domcontentloaded",
-        timeout: 60000,
+        timeout: 30000, // Reduced from 60s
       });
 
-      // Wait for at least one product card to appear
-      await page.waitForSelector('a[href*="/products/"]', { timeout: 10000 });
+      // Wait for product cards with shorter timeout
+      await page.waitForSelector('a[href*="/products/"]', { timeout: 5000 });
 
       // Extract deals with product URLs
       const productUrls = await page.evaluate(() => {

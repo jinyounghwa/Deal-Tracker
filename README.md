@@ -1,36 +1,115 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🏷️ Deal-Tracker
 
-## Getting Started
+**Deal-Tracker** is a powerful, automated discount monitoring tool that aggregates software and product deals from multiple global sources. Built with **Next.js**, **Playwright**, and **TypeORM**, it provides a centralized dashboard to track ending-soon deals, discounts, and exclusive offers.
 
-First, run the development server:
+---
+
+## ✨ Key Features
+
+- **🌐 Multi-Source Aggregation**: Automatically tracks deals from popular platforms:
+  - **AppSumo**: Software lifetime deals and ending-soon offers.
+  - **DealNews**: Daily consumer product deals and discounts.
+  - **PitchGround**: SaaS deals and early-bird offers.
+  - **StackSocial**: Tech products and software bundles.
+  - **YesStyle**: Beauty and fashion deals.
+- **🕷️ Smart Web Crawling**: Uses **Playwright** for robust and efficient data extraction from dynamic websites.
+- **💾 Persistent Data**: High-performance storage using **SQLite** with **TypeORM** for data integrity and complex queries.
+- **🔍 Advanced Filtering**: Real-time search and source-based filtering to find the exact deals you're looking for.
+- **⚡ Real-time Sync**: On-demand crawling with live progress updates on the dashboard.
+- **🌓 Modern UI/UX**: Clean, responsive, and dark-themed interface built with `styled-jsx` and Lucide icons.
+
+---
+
+## 🛠️ Tech Stack
+
+- **Framework**: [Next.js](https://nextjs.org/) (App Router)
+- **Language**: [TypeScript](https://www.typescriptlang.org/)
+- **Database**: [SQLite](https://www.sqlite.org/) with [TypeORM](https://typeorm.io/)
+- **Crawling**: [Playwright](https://playwright.dev/)
+- **State Management**: [TanStack React Query](https://tanstack.com/query/latest)
+- **Icons**: [Lucide React](https://lucide.dev/)
+- **Styling**: Vanilla CSS & [styled-jsx](https://github.com/vercel/styled-jsx)
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Node.js 18.x or higher
+- npm or yarn
+
+### Installation
+
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/jinyounghwa/Deal-Tracker.git
+   cd Deal-Tracker
+   ```
+
+2. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+3. **Install Playwright browsers**:
+   ```bash
+   npx playwright install chromium
+   ```
+
+4. **Set up the database**:
+   The database will be automatically initialized as `database.sqlite` in the root directory upon the first run.
+
+### Running the Application
 
 ```bash
+# Start development server
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser to start tracking deals.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Running Tests
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+This project uses Playwright for End-to-End (E2E) testing.
 
-## Learn More
+```bash
+# Run all tests
+npx playwright test
 
-To learn more about Next.js, take a look at the following resources:
+# Run tests in UI mode
+npx playwright test --ui
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 📁 Project Structure
 
-## Deploy on Vercel
+```text
+src/
+├── app/              # Next.js App Router (Pages & API)
+│   ├── api/          # Backend API endpoints (crawl, deals)
+│   └── globals.css   # Global styles
+├── components/       # Reusable UI components (DealCard, etc.)
+└── lib/
+    ├── crawler/      # Scraping logic for each source
+    │   ├── manager.ts # Crawler coordinator
+    │   └── types.ts   # Shared crawler interfaces
+    └── db/           # Database configuration and entities
+        ├── entities/  # TypeORM entities (Deal.ts)
+        └── data-source.ts
+tests/                # Playwright E2E tests
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 📡 API Endpoints
+
+- `GET /api/deals`: Fetch stored deals with optional `search` and `source` filters.
+- `POST /api/crawl`: Trigger a crawl for specific or all sources.
+
+---
+
+## 📝 License
+
+This project is licensed under the MIT License.

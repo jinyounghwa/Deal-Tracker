@@ -56,14 +56,22 @@ export interface CrawlProgress {
   }>;
 }
 
-export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) => void) => {
-  const crawlers: Crawler[] = [
+export const runCrawlers = async (
+  progressCallback?: (progress: CrawlProgress) => void,
+  selectedCrawlers?: string[]
+) => {
+  // Filter crawlers if selection is provided
+  const allCrawlers: Crawler[] = [
     new AppSumoCrawlers(),
     new DealNewsCrawler(),
     new YesStyleCrawler(),
     new PitchgroundCrawler(),
     new StacksocialCrawler(),
   ];
+
+  const crawlers = selectedCrawlers
+    ? allCrawlers.filter((c) => selectedCrawlers.includes(c.name))
+    : allCrawlers;
 
   const dealRepo = await getDealRepository();
   const startTime = Date.now();
@@ -83,8 +91,8 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
     });
   }
 
-  for (let i = 0; i < crawlers.length; i++) {
-    const crawler = crawlers[i];
+  // Run all crawlers in parallel for faster execution
+  const crawlPromises = crawlers.map(async (crawler, index) => {
     const crawlerStartTime = Date.now();
     console.log(`\n[${crawler.name}] Starting crawl...`);
 
@@ -98,13 +106,41 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
 
     if (!rawDeals || rawDeals.length === 0) {
       console.warn(`[${crawler.name}] No deals found or crawl failed`);
+      return {
+        crawler,
+        rawDeals: [],
+        duration: crawlerDuration,
+        status: "failed" as const,
+      };
+    }
+
+    console.log(`[${crawler.name}] Found ${rawDeals.length} deals in ${crawlerDuration}ms`);
+
+    return {
+      crawler,
+      rawDeals,
+      duration: crawlerDuration,
+      status: "success" as const,
+    };
+  });
+
+  // Wait for all crawlers to complete in parallel
+  const results = await Promise.all(crawlPromises);
+
+  // Process results sequentially to avoid database conflicts
+  let completedCount = 0;
+  for (const result of results) {
+    completedCount++;
+    const { crawler, rawDeals, duration, status } = result;
+
+    if (status === "failed") {
       crawlerResults.push({
         name: crawler.name,
         status: "failed",
         dealsFound: 0,
         added: 0,
         updated: 0,
-        duration: crawlerDuration,
+        duration,
       });
 
       // Update progress
@@ -113,7 +149,7 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
           status: "running",
           currentCrawler: crawler.name,
           totalCrawlers: crawlers.length,
-          completedCrawlers: i + 1,
+          completedCrawlers: completedCount,
           elapsedTime: Date.now() - startTime,
           totalDealsAdded,
           totalDealsUpdated,
@@ -123,11 +159,10 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
       continue;
     }
 
-    console.log(`[${crawler.name}] Found ${rawDeals.length} deals`);
-
     let addedCount = 0;
     let updatedCount = 0;
 
+    // Batch insert/update for better performance
     for (const raw of rawDeals) {
       try {
         // Validate data
@@ -150,22 +185,32 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
           });
           addedCount++;
         } else {
-          // Update existing deal
-          Object.assign(deal, raw);
-          deal.source = crawler.name;
-          deal.isActive = true;
-          deal.updatedAt = new Date();
-          updatedCount++;
+          // Update existing deal only if data changed
+          const hasChanges =
+            deal.title !== raw.title ||
+            deal.discountRate !== raw.discountRate ||
+            deal.finalPrice !== raw.finalPrice ||
+            deal.imageUrl !== raw.imageUrl;
+
+          if (hasChanges) {
+            Object.assign(deal, raw);
+            deal.source = crawler.name;
+            deal.isActive = true;
+            deal.updatedAt = new Date();
+            updatedCount++;
+          }
         }
 
-        await dealRepo.save(deal);
+        if (addedCount + updatedCount > 0) {
+          await dealRepo.save(deal);
+        }
       } catch (err) {
         console.error(`[${crawler.name}] Error saving deal:`, err);
       }
     }
 
     console.log(
-      `[${crawler.name}] Completed: +${addedCount} new, ~${updatedCount} updated (${crawlerDuration}ms)`
+      `[${crawler.name}] Completed: +${addedCount} new, ~${updatedCount} updated (${duration}ms)`
     );
     totalDealsAdded += addedCount;
     totalDealsUpdated += updatedCount;
@@ -176,7 +221,7 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
       dealsFound: rawDeals.length,
       added: addedCount,
       updated: updatedCount,
-      duration: crawlerDuration,
+      duration,
     });
 
     // Update progress
@@ -185,7 +230,7 @@ export const runCrawlers = async (progressCallback?: (progress: CrawlProgress) =
         status: "running",
         currentCrawler: crawler.name,
         totalCrawlers: crawlers.length,
-        completedCrawlers: i + 1,
+        completedCrawlers: completedCount,
         elapsedTime: Date.now() - startTime,
         totalDealsAdded,
         totalDealsUpdated,
